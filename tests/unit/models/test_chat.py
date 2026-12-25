@@ -1,4 +1,5 @@
 from copy import deepcopy
+from functools import partial
 from unittest.mock import AsyncMock, Mock
 
 import llm
@@ -321,6 +322,34 @@ def test_tool_conversion_kwargs_uses_input_schema():
     assert params.properties["database"].type == "string"
     assert params.properties["display"].enum == ["rows", "csv", "both"]
     assert params.required == ["database", "sql"]
+
+
+@pytest.mark.parametrize("description", ["Search the books catalog", None])
+def test_chat_sends_explicit_tool_with_partial(mock_ollama_client, description):
+    def search(catalog: str, query: str) -> str:
+        return f"{catalog}: {query}"
+
+    tool = llm.Tool(
+        name="search_books",
+        description=description,
+        input_schema={
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+            "required": ["query"],
+        },
+        implementation=partial(search, "books"),
+    )
+    _install_sync_chat(mock_ollama_client, response=_ollama_chunk("ok", done=True))
+    model = OllamaChatModel(
+        model_id="test", ollama_name="test", capabilities=["completion", "tools"]
+    )
+
+    model.prompt("Find a book", tools=[tool], stream=False).text()
+
+    function = mock_ollama_client.chat.call_args.kwargs["tools"][0].function
+    assert function.name == "search_books"
+    assert function.description == description
+    assert function.parameters.model_dump(exclude_none=True) == tool.input_schema
 
 
 def test_tool_conversion_preserves_schema_definitions():
