@@ -433,7 +433,12 @@ def _llm_tool_to_ollama_tool(tool: llm.Tool) -> ollama.Tool:
     """
     if tool.implementation is None:
         raise ValueError(f"Tool {tool.name!r} has no implementation")
-    ollama_tool = convert_function_to_tool(tool.implementation)
+    # The SDK infers a schema using __name__, which callable objects such as
+    # functools.partial lack. An explicit schema already describes their inputs.
+    if tool.input_schema and not hasattr(tool.implementation, "__name__"):
+        ollama_tool = ollama.Tool(function=ollama.Tool.Function())
+    else:
+        ollama_tool = convert_function_to_tool(tool.implementation)
     assert ollama_tool.function is not None  # noqa: S101
     ollama_tool.function.name = tool.name
     if tool.description:
